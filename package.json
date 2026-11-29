@@ -2,9 +2,26 @@
   "name": "callboard",
   "version": "1.0.0",
   "description": "A live decision board for directing Claude agents: one-file MCP server + web page, no dependencies.",
-  "bin": { "callboard": "callboard.js" },
-  "files": ["callboard.js", "README.md", "LICENSE"],
-  "engines": { "node": ">=18" },
-  "keywords": ["mcp", "claude", "agents", "decisions", "dashboard"],
-  "license": "MIT"
+  "bin": {
+    "callboard": "callboard.js"
+  },
+  "files": [
+    "callboard.js",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "keywords": [
+    "mcp",
+    "claude",
+    "agents",
+    "decisions",
+    "dashboard"
+  ],
+  "license": "MIT",
+  "scripts": {
+    "test": "node test/smoke.js"
+  }
 }
