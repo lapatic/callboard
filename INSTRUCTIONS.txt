@@ -1,0 +1,154 @@
+CALLBOARD: INSTRUCTIONS FOR BUILDING IT
+
+Callboard is a live decision board for directing Claude agents. You keep one web
+page open. Your agents post what they're doing, every choice they'd otherwise make
+on their own, and anything they need from you. You click to decide or submit, and
+they apply it.
+
+This file describes what to build. Give it to Claude Code and ask it to build it.
+
+
+WHAT TO BUILD
+
+One file, callboard.js, with no dependencies, for Node 18 or newer. It is two
+things in one process:
+
+  1. An MCP server over stdio that gives an agent the tools listed below.
+  2. A small HTTP server that serves the board as a single web page (the page's
+     HTML, CSS and JavaScript are embedded in callboard.js) plus a JSON API.
+
+Also add a package.json with a "callboard" bin entry, an "npm test" smoke test in
+test/smoke.js that runs every tool, and an MIT license.
+
+Run modes:
+  node callboard.js           MCP server on stdio (what Claude Code launches)
+  node callboard.js --serve   only the board, for keeping it up with no agent
+
+
+HOW IT RUNS
+
+- The first session that needs the board starts the HTTP server inside its MCP
+  process. Later sessions find it through GET /api/whoami and share it. If the
+  hosting session exits, the next tool call from any other session takes over.
+  All data is kept in data.json so nothing is lost.
+- Each project gets a fixed port. The first run takes 9562 (or the next free port
+  if another project already uses it) and saves it in .callboard/config.json.
+  Every later run reuses it.
+- Local-wifi access is one switch on the page. Off: listen on 127.0.0.1 only. On:
+  listen on 0.0.0.0 and show the network address (such as http://192.168.1.20:9562)
+  with a Copy button. Only requests from the computer running the board may flip
+  it. The setting is saved in config.json. There is no login, so say clearly that
+  it is for trusted networks only.
+- Live updates reach the page through server-sent events (GET /api/events). The
+  page reconnects by itself. No reloads, no login.
+- Settings are optional environment variables:
+    HUB_DIR   data folder, default <project>/.callboard (config.json, data.json,
+              images/, uploads/)
+    HUB_NAME  name in the header, shown as "Callboard: <name>"
+    HUB_PORT  pin the port
+    HUB_HOST  starting listen address; 0.0.0.0 starts with wifi access on
+- Images and audio can be passed as local paths or file:// URLs. Copy them into
+  the data folder and serve them from there.
+
+
+MCP TOOLS
+
+  hub_status     Set the live one-line status. The first call starts the board and
+                 returns the access details for the agent to print (address,
+                 wifi state, port, data folder).
+  hub_access     Return the access details again. Takes wifi: true/false to switch
+                 Local-wifi access.
+  hub_milestone  Post to the progress feed. kind is update, task or milestone,
+                 plus an optional image.
+  hub_decision   Ask a question. type "choice" (2 to 5 options, with a default) or
+                 "approve" (yes/no). Options can carry images or audio.
+  hub_request    Ask the user for something. type "text" (an answer), "file" (an
+                 upload; the agent gets its local path) or "done" (an action the
+                 user confirms).
+  hub_pending    List what is waiting for the agent: answers not yet applied
+                 (oldest first, so later answers win), submitted requests, unread
+                 messages.
+  hub_applied    Mark answers or requests as applied.
+  hub_retire     Close a question that no longer matters, with a reason.
+  hub_read       Mark a message read, with an optional reply shown under it.
+  hub_reference  Update the Reference drawer: a Readme tab first, plus any other
+                 tabs. Each item has a name, tags, text, facts and an optional
+                 image.
+  hub_wait       Block until the user answers, submits or sends something.
+
+
+WORKING RULES (ship these inside the server as MCP instructions)
+
+1. The agent starts the board itself and prints the access details straight away.
+2. Every specific choice (style, content, behaviour) goes on the board. The agent
+   never settles one silently. It carries on with its own default while it waits
+   and changes course when the answer arrives.
+3. Deciding must be cheap: multiple choice or approve/deny, the agent's suggestion
+   preselected, real screenshots or renders on options, a note field for
+   "something else".
+4. Progress goes up as it happens, with three tags, all used:
+     UPDATE          about every 5 minutes while working: where things stand, what is next
+     TASK COMPLETED  every time anything is built or done, with the result attached
+                     when it can be shown
+     MILESTONE       when a big enough piece of work is finished
+   A one-line status also changes about once a minute.
+5. When blocked on something only the user can give (a fact, a file, access, a
+   real-world action), post a "needs you" request and work on other things.
+6. Close every loop. Answers show as queued until the agent applies them, then
+   applied. Messages show sent until the agent reads them, then seen with a reply.
+   Questions that stop mattering are retired with a reason.
+7. A note outranks its option, and the later answer wins.
+8. Learn the user's taste: when they pick something other than the default, shift
+   later defaults that way.
+9. Keep the Reference drawer as the one source of truth, always starting with a
+   Readme tab (what the project is, how to use it, how it works, how it is built,
+   work done so far). Keep it short and current, rewriting sections instead of
+   piling on.
+
+
+THE PAGE
+
+Header:     status line with a pulsing live dot; "Local-wifi access" switch; the
+            Reference button (link straight to it with #reference).
+Message bar: the user can message the agents at any time.
+Progress:   the feed of UPDATE / TASK COMPLETED / MILESTONE posts, with pictures.
+Needs you:  requests the user fills in: type an answer, upload a file (choose or
+            drag it in), or press Done.
+Decisions:  open questions with the suggested option highlighted. Answered ones
+            fold to one line with a queued or applied chip and a "change" link.
+Reference:  a drawer with tabs, Readme first.
+Click any image to zoom. On phones the columns become tabs, buttons are
+finger-sized, and text boxes do not zoom the page when tapped.
+
+Style: quiet, dark, warm and dense, like a control room at night. Background
+#0e0f11, text #e6e3dc, a single amber accent #d9a441. Green for approved, applied,
+completed or wifi-on; red for denied or offline. Small uppercase letter-spaced
+labels, 15px semibold titles, system sans. Cards with 10px corners and 1px
+hairlines; open questions get a faint amber edge, needs-you requests and
+milestones a solid one; answered cards fade and fold. Only two animations: the
+pulsing status dot and an amber flash on anything new.
+
+
+HTTP API (the page uses it; scripts can too)
+
+  GET  /api/state            GET /api/events (SSE)         GET /api/whoami
+  POST /api/status {text}
+  POST /api/milestone {kind: update|task|milestone, title, body, image}
+  POST /api/decision {title, type: choice|approve|request, options, default,
+                      input, detail, category, image, audio}
+  POST /api/decision/:id/answer {answer, note}
+  POST /api/decision/:id/submit {text, file: {name, type, data (base64)}}
+  POST /api/decision/:id/applied
+  POST /api/decision/:id/retire {reason}
+  POST /api/message {text}
+  POST /api/message/:id/read {reply}
+  POST /api/reference {tabs, replace}
+  POST /api/wifi {on}        (only accepted from the same computer)
+
+
+TESTING AND PLATFORMS
+
+The smoke test starts Callboard in a temporary folder and runs every tool,
+including a second session taking over the board. It should pass on macOS, on
+Linux under Node 18 and 22, and on Windows (launch through "cmd /c npx ..." there,
+because npx is a .cmd script). On ChromeOS, use the Linux environment.
